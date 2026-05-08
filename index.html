@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body {
+      margin: 0;
+      font-family: "Prompt", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #1e3a8a, #020617 75%);
+      color: white;
+    }
+
+    .screen {
+      min-height: 100vh;
+      padding: 32px;
+      box-sizing: border-box;
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,.2);
+      padding-bottom: 24px;
+    }
+
+    .title {
+      font-size: 48px;
+      font-weight: 900;
+    }
+
+    .clock {
+      font-size: 42px;
+      font-weight: 900;
+      background: rgba(255,255,255,.12);
+      padding: 14px 28px;
+      border-radius: 22px;
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 32px;
+      margin-top: 32px;
+    }
+
+    .card {
+      background: rgba(255,255,255,.1);
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 34px;
+      padding: 36px;
+      min-height: 430px;
+    }
+
+    .label {
+      font-size: 42px;
+      font-weight: 900;
+      margin-bottom: 30px;
+    }
+
+    .big-q {
+      font-size: 170px;
+      font-weight: 1000;
+      color: #facc15;
+      line-height: 1;
+    }
+
+    .big-room {
+      font-size: 62px;
+      font-weight: 900;
+      margin-top: 28px;
+    }
+
+    .big-vn {
+      font-size: 36px;
+      margin-top: 14px;
+      opacity: .9;
+    }
+
+    .mini-row {
+      display: grid;
+      grid-template-columns: 110px 1fr;
+      gap: 18px;
+      align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,.15);
+      padding: 18px 0;
+    }
+
+    .mini-q {
+      font-size: 48px;
+      color: #93c5fd;
+      font-weight: 1000;
+    }
+
+    .mini-room {
+      font-size: 30px;
+      font-weight: 900;
+    }
+
+    .mini-vn {
+      font-size: 22px;
+      opacity: .8;
+    }
+
+    .bottom {
+      margin-top: 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 30px;
+      font-weight: 700;
+    }
+
+    button {
+      background: #facc15;
+      color: #111827;
+      border: 0;
+      padding: 18px 28px;
+      border-radius: 20px;
+      font-size: 24px;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .blink {
+      animation: blink 1s ease-in-out 4;
+    }
+
+    @keyframes blink {
+      50% {
+        transform: scale(1.03);
+        filter: brightness(1.35);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="screen">
+    <div class="top">
+      <div class="title">ระบบเรียกคิวเข้าห้องตรวจ</div>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+
+    <div class="main">
+      <div class="card" id="currentBox">
+        <div class="label">กำลังเรียก VN</div>
+        <div class="big-q" id="bigQ">---</div>
+        <div class="big-room" id="bigRoom">กรุณารอสักครู่</div>
+        <div class="big-vn" id="bigVn"></div>
+      </div>
+
+      <div class="card">
+        <div class="label">ทุกห้องตรวจ</div>
+        <div id="recentList"></div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <div>กรุณารอเรียกคิว และเข้าห้องตรวจตามหมายเลขที่แสดง</div>
+      <button id="soundBtn" onclick="enableSound()">เปิดเสียงเรียกคิว</button>
+      <button onclick="showVoices()">ดูเสียงที่มีในเครื่อง</button>
+    </div>
+  </div>
+
+  <script>
+      const API_URL = "https://script.google.com/macros/s/AKfycbxdK5H2U-WoFF2hMNVL6ll6tYBc9vpqLQOcgoN4ZdFj1YPJFF-OBbxY8mn7VeJwjETLkQ/exec?page=display";
+      const AUDIO = {
+  intro: "audio/intro.mp3",
+  "0": "audio/0.mp3",
+  "1": "audio/1.mp3",
+  "2": "audio/2.mp3",
+  "3": "audio/3.mp3",
+  "4": "audio/4.mp3",
+  "5": "audio/5.mp3",
+  "6": "audio/6.mp3",
+  "7": "audio/7.mp3",
+  "8": "audio/8.mp3",
+  "9": "audio/9.mp3",
+  room1: "audio/room1.mp3",
+  room2: "audio/room2.mp3",
+  room3: "audio/room3.mp3",
+  room4: "audio/room4.mp3",
+  room5: "audio/room5.mp3"
+};
+
+      const audioCache = {};
+      const audioObjectCache = {};
+
+          function playSequence(keys) {
+  let index = 0;
+
+  function next() {
+    if (index >= keys.length) return;
+
+    const key = keys[index];
+    const audio = audioObjectCache[key] || new Audio(AUDIO[key]);
+
+    audio.pause();
+    audio.currentTime = 0;
+
+    audio.onended = () => {
+      index++;
+      next();
+    };
+
+    audio.onerror = () => {
+      index++;
+      next();
+    };
+
+    audio.play().catch(err => {
+      console.log("audio blocked", err);
+      index++;
+      next();
+    });
+  }
+
+  next();
+}
+
+        function loadAudio(key) {
+          return new Promise((resolve, reject) => {
+            if (audioCache[key]) {
+              resolve(audioCache[key]);
+              return;
+            }
+
+            const fileId = AUDIO_FILE_ID[key];
+
+            if (!fileId) {
+              reject("ไม่พบ File ID ของ key: " + key);
+              return;
+            }
+
+            google.script.run
+              .withSuccessHandler(res => {
+                if (!res.success) {
+                  reject(res.message);
+                  return;
+                }
+
+                const src = `data:${res.mimeType};base64,${res.data}`;
+                audioCache[key] = src;
+                resolve(src);
+              })
+              .withFailureHandler(err => {
+                reject(err.message || err);
+              })
+              .getAudioBase64(fileId);
+          });
+        }
+
+function preloadAllAudio() {
+  Object.keys(AUDIO).forEach(key => {
+    const audio = new Audio(AUDIO[key]);
+    audio.preload = "auto";
+    audioObjectCache[key] = audio;
+  });
+}
+
+function speakVN(vn, room) {
+  const keys = ["intro"];
+
+  String(vn).split("").forEach(n => {
+    if (AUDIO[n]) keys.push(n);
+  });
+
+  const roomNo = String(room).match(/\d+/);
+  if (roomNo && AUDIO["room" + roomNo[0]]) {
+    keys.push("room" + roomNo[0]);
+  }
+
+  playSequence(keys);
+}
+
+    let lastCallKey = "";
+    let soundEnabled = false;
+
+      function enableSound() {
+  soundEnabled = true;
+  lastCallKey = "";
+
+  preloadAllAudio();
+
+  document.getElementById("soundBtn").textContent = "เปิดเสียงแล้ว";
+  playSequence(["intro", "1"]);
+}
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById("clock").textContent =
+        now.toLocaleTimeString("th-TH", { hour12: false });
+    }
+async function loadDisplay() {
+  try {
+    const res = await fetch(API_URL);
+    const data = await res.json();
+
+    updateClock();
+
+    const latest = data.latest;
+
+    if (latest) {
+      document.getElementById("bigQ").textContent = latest.vn;
+      document.getElementById("bigRoom").textContent = latest.room;
+      document.getElementById("bigVn").textContent = latest.doctor || "";
+
+      const callKey = String(latest.id) + "_" + String(latest.callVersion);
+
+      if (callKey !== lastCallKey) {
+        lastCallKey = callKey;
+        animateCall();
+
+        if (soundEnabled) {
+          speakVN(latest.vn, latest.room);
+        }
+      }
+    }
+
+    const recent = document.getElementById("recentList");
+    recent.innerHTML = "";
+
+    if (!data.rooms || data.rooms.length === 0) {
+      recent.innerHTML = "<div class='mini-vn'>ไม่พบข้อมูลห้องตรวจ</div>";
+      return;
+    }
+
+    data.rooms.forEach(function(r) {
+      const nextList = (r.nextFive || []).map(q => {
+        return `<span style="display:inline-block;background:rgba(255,255,255,.14);padding:6px 12px;border-radius:12px;margin:4px;font-size:22px;font-weight:900;">${q.vn}</span>`;
+      }).join("");
+
+      recent.innerHTML += `
+        <div class="mini-row">
+          <div class="mini-q">${r.current ? r.current.vn : "-"}</div>
+          <div>
+            <div class="mini-room">${r.room}</div>
+            <div class="mini-vn">รอ ${r.waitingCount} คิว</div>
+            <div class="mini-vn">5 VN ถัดไป: ${nextList || "-"}</div>
+          </div>
+        </div>
+      `;
+    });
+
+  } catch (err) {
+    console.log(err);
+    document.getElementById("recentList").innerHTML =
+      "<div class='mini-vn'>โหลดข้อมูลไม่ได้</div>";
+  }
+}
+    function animateCall() {
+      const box = document.getElementById("currentBox");
+      box.classList.remove("blink");
+      void box.offsetWidth;
+      box.classList.add("blink");
+    }
+
+
+    function speak(text) {
+  if (!window.speechSynthesis) {
+    alert("Browser นี้ไม่รองรับเสียง");
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+
+  const utter = new SpeechSynthesisUtterance(text);
+
+  // 🔊 โหลด voices
+  const voices = window.speechSynthesis.getVoices();
+
+  // 🔍 หาเสียงผู้หญิงไทยก่อน
+  let thaiFemale = voices.find(v =>
+    v.lang === "th-TH" &&
+    (v.name.toLowerCase().includes("female") ||
+     v.name.toLowerCase().includes("google"))
+  );
+
+  // ถ้าไม่เจอ เอาไทยตัวไหนก็ได้
+  if (!thaiFemale) {
+    thaiFemale = voices.find(v => v.lang === "th-TH");
+  }
+
+  // ถ้ายังไม่มี ใช้ default
+  if (thaiFemale) {
+    utter.voice = thaiFemale;
+  }
+
+  utter.lang = "th-TH";
+
+  // 🎛️ ปรับโทนนุ่ม
+  utter.rate = 0.78;   // ช้าลง = นุ่มขึ้น
+  utter.pitch = 1.2;   // สูงขึ้น = เสียงผู้หญิง
+  utter.volume = 1;
+
+  window.speechSynthesis.speak(utter);
+}
+
+    function maskVN(vn) {
+      vn = String(vn || "");
+      if (vn.length <= 4) return vn;
+      return "****" + vn.slice(-4);
+    }
+
+    updateClock();
+    loadDisplay();
+
+    setInterval(updateClock, 1000);
+    setInterval(loadDisplay, 3000);
+    speechSynthesis.onvoiceschanged = () => {};
+
+    function showVoices() {
+  const voices = speechSynthesis.getVoices();
+  alert(
+    voices
+      .map((v, i) => `${i}: ${v.name} | ${v.lang}`)
+      .join("\n")
+  );
+}
+  </script>
+  
+</body>
+</html>
